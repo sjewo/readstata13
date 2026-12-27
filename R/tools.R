@@ -541,7 +541,8 @@ maxchar <- function(x) {
 #'                                      persons = list(select.cols = "income")))
 #'
 read.dtas <- function(path, select.frames = NULL, read.dta13.options = NULL) {
-  tmp <- tempdir()
+  tmp <- tempfile("dtas")
+  on.exit(unlink(tmp, recursive = TRUE))
 
   fls <- utils::unzip(path, exdir = tmp)
 
@@ -589,7 +590,8 @@ read.dtas <- function(path, select.frames = NULL, read.dta13.options = NULL) {
 #' get.frames(path)
 #'
 get.frames <- function(path) {
-  tmp <- tempdir()
+  tmp <- tempfile("dtas")
+  on.exit(unlink(tmp, recursive = TRUE))
 
   fls <- unzip(path, exdir = tmp, files = ".frameinfo")
 

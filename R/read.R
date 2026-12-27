@@ -342,10 +342,7 @@ read.dta13 <- function(file, convert.factors = TRUE, generate.factors = FALSE,
       #strl
       strl <- attr(data, "strl")
       if (length(strl) > 0) {
-        for (i in seq_along(strl))  {
-          strl[[i]] <- read.encoding(strl[[i]], fromEncoding, encoding)
-        }
-        attr(data, "strl") <- strl
+        attr(data, "strl") <- read.encoding(strl, fromEncoding, encoding)
       }
     }
   }

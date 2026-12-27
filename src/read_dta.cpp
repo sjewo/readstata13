@@ -385,6 +385,10 @@ List read_dta(FILE * file,
     uint32_t nocharacter = 0;
     nocharacter = readbin(nocharacter, file, swapit);
 
+    if (nocharacter < static_cast<uint32_t>(chlen * 2) ||
+      static_cast<int64_t>(nocharacter) > filesize - ftello64(file))
+    stop("Invalid characteristic length.");
+
     std::string chvarname(chlen, '\0');
     std::string chcharact(chlen, '\0');
     std::string nnocharacter(nocharacter-chlen*2, '\0');
@@ -585,6 +589,9 @@ List read_dta(FILE * file,
     uint32_t len = 0;
     len = readbin(len, file, swapit);
 
+    if (static_cast<int64_t>(len) > filesize - ftello64(file))
+      stop("Invalid strL length.");
+
     std::string strl(len, '\0');
 
     readstring(strl, file, strl.size());
@@ -660,9 +667,16 @@ List read_dta(FILE * file,
     // offset for each label
     // off0 : label 0 starts at off0
     // off1 : label 1 starts at off1 ...
+    // each label needs an offset and a code, followed by the label texts
+    if (labn < 0 || txtlen < 0 ||
+        8 * static_cast<int64_t>(labn) + txtlen > filesize - ftello64(file))
+      stop("Invalid value label table.");
+
     IntegerVector off(labn);
     for (int i=0; i < labn; ++i) {
       noff = readbin(noff, file, swapit);
+      if (noff < 0 || noff > txtlen)
+        stop("Invalid value label offset.");
       off[i] = noff;
     }
 

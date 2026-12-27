@@ -27,6 +27,7 @@
 #include <Rcpp.h>
 #endif
 
+#include <climits>
 #include <fstream>
 #include <string>
 #include <iostream>
@@ -50,6 +51,7 @@ typedef unsigned int uint32_t;
 
 #if defined(__FreeBSD__) || defined(__NetBSD__) || defined(__DragonFly__) || defined(__OpenBSD__) || defined(__APPLE__) || defined(__ANDROID__) || (defined(__linux__) && !defined(__GLIBC__))
 #  define fseeko64 fseeko
+#  define ftello64 ftello
 #endif
 
 #include "read_dta.h"
@@ -61,12 +63,9 @@ typedef unsigned int uint32_t;
 template <typename T>
 T readbin( T t , FILE * file, bool swapit)
 {
-  if (fread(&t, sizeof(t), 1, file) != 1) {
-    if (feof(file))
-      return 0; // this is expected after reading the labeltable
-  } else if (ferror(file)){
-    Rcpp::warning("num: a binary read error occurred.");
-  }
+  if (fread(&t, sizeof(t), 1, file) != 1)
+    Rcpp::stop("num: unexpected end of file.");
+
   if (swapit==0)
     return(t);
   else
@@ -94,8 +93,8 @@ T readuint48( T t , FILE * file, bool swapit)
 
 static void readstring(std::string &mystring, FILE * fp, int nchar)
 {
-  if (!fread(&mystring[0], nchar, 1, fp))
-    Rcpp::warning("char: a binary read error occurred");
+  if (nchar > 0 && fread(&mystring[0], nchar, 1, fp) != 1)
+    Rcpp::stop("char: unexpected end of file.");
 }
 
 inline void test(std::string testme, FILE * file)
@@ -105,7 +104,6 @@ inline void test(std::string testme, FILE * file)
   readstring(test,file, test.size());
   if (testme.compare(test)!=0)
   {
-    fclose(file);
     Rcpp::warning("\n testme:%s \n test: %s\n", testme.c_str(), test.c_str());
     Rcpp::stop("When attempting to read %s: Something went wrong!", testme.c_str());
   }
@@ -128,11 +126,9 @@ template <typename T>
 static void writestr(std::string val_s, T len, std::fstream& dta)
 {
 
-  std::stringstream val_stream;
-  val_stream << std::left << std::setw(len) << std::setfill('\0') << val_s;
-  std::string val_strl = val_stream.str();
-
-  dta.write(val_strl.c_str(),val_strl.length());
+  // pad or truncate to the width of the field
+  val_s.resize(static_cast<size_t>(len), '\0');
+  dta.write(val_s.data(), static_cast<std::streamsize>(val_s.size()));
 
 }
 

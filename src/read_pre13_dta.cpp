@@ -29,6 +29,12 @@ List read_pre13_dta(FILE * file,
 {
   int8_t release = 0;
 
+  // file size, used to check lengths stored in the file before allocating
+  int64_t const curpos = ftello64(file);
+  fseeko64(file, 0, SEEK_END);
+  int64_t const filesize = ftello64(file);
+  fseeko64(file, curpos, SEEK_SET);
+
   rewind(file);
   release = readbin(release, file, 0);
 
@@ -100,6 +106,8 @@ List read_pre13_dta(FILE * file,
   int8_t byteorder_i = 0;
   byteorder_i = readbin(byteorder_i, file, 0);
   // 1 = MSF 2 = LSF
+  if (byteorder_i != 1 && byteorder_i != 2)
+    stop("Unknown byteorder.");
   swapit = std::abs(SBYTEORDER-byteorder_i);
   byteorderI(0) = byteorder_i;
 
@@ -132,6 +140,13 @@ List read_pre13_dta(FILE * file,
 
   uint32_t n = 0;
   n = readbin(n, file, swapit);
+
+  // every variable occupies more than 16 bytes in the header
+  if (static_cast<int64_t>(k) > filesize / 16)
+    stop("Number of variables exceeds the file size.");
+
+  if (n > static_cast<uint32_t>(INT_MAX))
+    stop("Number of observations exceeds the limit of a data.frame.");
 
   // dim to return original dim for partial read files
   IntegerVector dim(2);
@@ -337,6 +352,10 @@ List read_pre13_dta(FILE * file,
 
     while (!(datatype==0) && !(len==0))
     {
+      if (len < static_cast<uint32_t>(chlen * 2) ||
+          static_cast<int64_t>(len) > filesize - ftello64(file))
+        stop("Invalid characteristic length.");
+
       std::string chvarname(chlen, '\0');
       std::string chcharact(chlen, '\0');
       std::string nnocharacter(len-chlen*2, '\0');
@@ -380,6 +399,24 @@ List read_pre13_dta(FILE * file,
   std::replace (vartype.begin(), vartype.end(), 255, STATA_DOUBLE);
 
 
+  for (uint16_t i = 0; i < k; ++i) {
+    bool const is_str = vartype[i] > 0 && vartype[i] <= STATA_STR;
+    bool const is_num = vartype[i] >= STATA_DOUBLE && vartype[i] <= STATA_BYTE;
+    if (!is_str && !is_num)
+      stop("Unknown variable type.");
+  }
+
+  // calculate length of each variable stored in file. Calculate row length
+  IntegerVector rlen = calc_rowlength(vartype);
+  uint64_t rlength = 0;
+  for (int const len : rlen)
+    rlength += static_cast<uint64_t>(len);
+
+  // check this before allocating anything of the size of the data
+  if (static_cast<uint64_t>(n) * rlength >
+      static_cast<uint64_t>(filesize - ftello64(file)))
+    stop("Data exceeds the file size.");
+
   uint64_t nmin = selectrows(0), nmax = selectrows(1);
   uint64_t nn   = 0;
 
@@ -395,18 +432,23 @@ List read_pre13_dta(FILE * file,
   if (n < nmin)
     nmin = n;
 
+  // no observations: request the empty range
+  if (n == 0) {
+    nmin = 1;
+    nmax = 0;
+  }
+
   // sequences of column and row
-  IntegerVector cvec = seq(0, (k-1));
-  IntegerVector rvec = seq(nmin, nmax);
+  IntegerVector cvec = seq_len(k);
+  cvec = cvec - 1;
+  IntegerVector rvec(0);
+  if (n > 0)
+    rvec = seq(nmin, nmax);
   nn = rvec.size();
 
   // use c indexing starting at 0
   nmin = nmin -1;
   nmax = nmax -1;
-
-  // calculate length of each variable stored in file. Calculate row length
-  IntegerVector rlen = calc_rowlength(vartype);
-  uint64_t rlength = sum(rlen);
 
   // check if vars are selected
   IntegerVector select = cvec, nselect;
@@ -485,13 +527,8 @@ List read_pre13_dta(FILE * file,
     int32_t nlen = 0, labn = 0, txtlen = 0, noff = 0, val = 0;
     std::string tag(5, '\0');
 
-    bool haslabel = false;
-
-    // length of value_label_table
-    nlen = readbin(nlen, file, swapit);
-
-    if (!(feof(file) || ferror(file)))
-      haslabel = true;
+    // length of value_label_table. There is no end marker, the file just ends
+    bool haslabel = fread(&nlen, sizeof(nlen), 1, file) == 1;
 
     while(haslabel)
     {
@@ -511,9 +548,16 @@ List read_pre13_dta(FILE * file,
       // offset for each label
       // off0 : label 0 starts at off0
       // off1 : label 1 starts at off1 ...
+      // each label needs an offset and a code, followed by the label texts
+      if (labn < 0 || txtlen < 0 ||
+          8 * static_cast<int64_t>(labn) + txtlen > filesize - ftello64(file))
+        stop("Invalid value label table.");
+
       IntegerVector off(labn);
       for (int i=0; i < labn; ++i) {
         noff = readbin(noff, file, swapit);
+        if (noff < 0 || noff > txtlen)
+          stop("Invalid value label offset.");
         off[i] = noff;
       }
 
@@ -566,10 +610,7 @@ List read_pre13_dta(FILE * file,
       labelList.push_front( code, labset);
 
       // length of value_label_table
-      nlen = readbin(nlen, file, swapit);
-
-      if (feof(file) || ferror(file))
-        break;
+      haslabel = fread(&nlen, sizeof(nlen), 1, file) == 1;
     }
   }
 

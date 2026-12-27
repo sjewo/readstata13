@@ -76,6 +76,9 @@
 #'  track of Statas original missing types, you may use
 #'  \code{missing.type=TRUE}.
 #'
+#' Stata has no missing value for strings. Empty strings, in str and in strL
+#'  variables, are read as \code{""}.
+#'
 #' Stata dates are converted to R's Date class the same way foreign handles
 #' dates.
 #'
@@ -351,7 +354,7 @@ read.dta13 <- function(file, convert.factors = TRUE, generate.factors = FALSE,
 
   if (replace.strl && version >= 117L) {
     strl <- c("")
-    names(strl) <- "00000000000000000000"
+    names(strl) <- "0_0"
     strl <- c(strl, attr(data, "strl"))
     for (j in seq_len(ncol(data))[types == sstrl]) {
       data[, j] <- strl[data[, j]]

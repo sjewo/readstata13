@@ -124,8 +124,10 @@ save.dta13 <- function(data, file, data.label = NULL, time.stamp = TRUE,
     sint    <- 252
     sbyte   <- 251
   }
-  if (version < 111 || version == 112)
+  if (version < 111 || version == 112) {
+    sstr    <- 80
     sstrl   <- 80
+  }
 
 
   if (!is.data.frame(data)) {
@@ -151,7 +153,8 @@ save.dta13 <- function(data, file, data.label = NULL, time.stamp = TRUE,
 
   if (add.rownames) {
     if (doRecode) {
-      rwn <- save.encoding(rownames(data), toEncoding)
+      # sapply returns an empty list if there are no rows
+      rwn <- as.character(save.encoding(rownames(data), toEncoding))
     } else  {
       rwn <- rownames(data)
     }
@@ -325,7 +328,10 @@ save.dta13 <- function(data, file, data.label = NULL, time.stamp = TRUE,
   # save type bevor abs()
   formats <- vartypen
 
-  vartypen <- abs(as.integer(vartypen))
+  vartypen <- abs(suppressWarnings(as.integer(vartypen)))
+  if (anyNA(vartypen))
+    stop("Unsupported column type in variable(s): ",
+         paste(names(data)[is.na(vartypen)], collapse = ", "))
   attr(data, "types") <- vartypen
 
   # ToDo: Add propper check.
@@ -388,6 +394,8 @@ save.dta13 <- function(data, file, data.label = NULL, time.stamp = TRUE,
   }
 
   expfield <- attr(data, "expansion.fields")
+  if (any(lengths(expfield) != 3))
+    stop("Each element of attribute expansion.fields must have length 3.")
   if (doRecode) {
     expfield <- lapply(expfield, function(x) iconv(x, to = toEncoding))
   }

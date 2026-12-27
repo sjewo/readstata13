@@ -50,6 +50,7 @@ stbcal <- function(stbcalfile) {
   # Otherwise localised dates will be used.
   lct <- Sys.getlocale("LC_TIME")
   Sys.setlocale("LC_TIME", "C")
+  on.exit(Sys.setlocale("LC_TIME", lct))
 
   # Parse full file
   stbcal <- file(stbcalfile, "rb")
@@ -140,9 +141,6 @@ stbcal <- function(stbcalfile) {
     purpose <- x[purposepos]
     attr(stbcal, "purpose") <- purpose
   }
-
-  # restore locale
-  Sys.setlocale("LC_TIME", lct)
 
   return(stbcal)
 }

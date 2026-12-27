@@ -124,6 +124,9 @@ Variable names stored in the dta-file will be used in the resulting
  track of Statas original missing types, you may use
  \code{missing.type=TRUE}.
 
+Stata has no missing value for strings. Empty strings, in str and in strL
+variables, are read as \code{""}.
+
 Stata dates are converted to R's Date class the same way foreign handles
 dates.
 

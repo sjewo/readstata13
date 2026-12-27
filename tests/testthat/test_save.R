@@ -1286,10 +1286,14 @@ dd119 <- read.dta13("data/dta_119.dta")
 dd118 <- read.dta13("data/dta_118.dta")
 dd117 <- read.dta13("data/dta_117.dta")
 
+# Stata has no missing strings, NA_character_ is read back as ""
+exp <- dd
+exp$dat[is.na(exp$dat)] <- ""
+
 test_that("NA character works", {
-  expect_true(datacompare(dd, dd121))
-  expect_true(datacompare(dd, dd120))
-  expect_true(datacompare(dd, dd119))
-  expect_true(datacompare(dd, dd118))
-  expect_true(datacompare(dd, dd117))
+  expect_true(datacompare(exp, dd121))
+  expect_true(datacompare(exp, dd120))
+  expect_true(datacompare(exp, dd119))
+  expect_true(datacompare(exp, dd118))
+  expect_true(datacompare(exp, dd117))
 })

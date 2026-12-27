@@ -27,6 +27,7 @@
 #include <Rcpp.h>
 #endif
 
+#include <climits>
 #include <fstream>
 #include <string>
 #include <iostream>
@@ -50,6 +51,7 @@ typedef unsigned int uint32_t;
 
 #if defined(__FreeBSD__) || defined(__NetBSD__) || defined(__DragonFly__) || defined(__OpenBSD__) || defined(__APPLE__) || defined(__ANDROID__) || (defined(__linux__) && !defined(__GLIBC__))
 #  define fseeko64 fseeko
+#  define ftello64 ftello
 #endif
 
 #include "read_dta.h"

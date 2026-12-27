@@ -29,6 +29,12 @@ List read_pre13_dta(FILE * file,
 {
   int8_t release = 0;
 
+  // file size, used to check lengths stored in the file before allocating
+  int64_t const curpos = ftello64(file);
+  fseeko64(file, 0, SEEK_END);
+  int64_t const filesize = ftello64(file);
+  fseeko64(file, curpos, SEEK_SET);
+
   rewind(file);
   release = readbin(release, file, 0);
 
@@ -100,6 +106,8 @@ List read_pre13_dta(FILE * file,
   int8_t byteorder_i = 0;
   byteorder_i = readbin(byteorder_i, file, 0);
   // 1 = MSF 2 = LSF
+  if (byteorder_i != 1 && byteorder_i != 2)
+    stop("Unknown byteorder.");
   swapit = std::abs(SBYTEORDER-byteorder_i);
   byteorderI(0) = byteorder_i;
 
@@ -132,6 +140,13 @@ List read_pre13_dta(FILE * file,
 
   uint32_t n = 0;
   n = readbin(n, file, swapit);
+
+  // every variable occupies more than 16 bytes in the header
+  if (static_cast<int64_t>(k) > filesize / 16)
+    stop("Number of variables exceeds the file size.");
+
+  if (n > static_cast<uint32_t>(INT_MAX))
+    stop("Number of observations exceeds the limit of a data.frame.");
 
   // dim to return original dim for partial read files
   IntegerVector dim(2);
@@ -380,6 +395,24 @@ List read_pre13_dta(FILE * file,
   std::replace (vartype.begin(), vartype.end(), 255, STATA_DOUBLE);
 
 
+  for (uint16_t i = 0; i < k; ++i) {
+    bool const is_str = vartype[i] > 0 && vartype[i] <= STATA_STR;
+    bool const is_num = vartype[i] >= STATA_DOUBLE && vartype[i] <= STATA_BYTE;
+    if (!is_str && !is_num)
+      stop("Unknown variable type.");
+  }
+
+  // calculate length of each variable stored in file. Calculate row length
+  IntegerVector rlen = calc_rowlength(vartype);
+  uint64_t rlength = 0;
+  for (int const len : rlen)
+    rlength += static_cast<uint64_t>(len);
+
+  // check this before allocating anything of the size of the data
+  if (static_cast<uint64_t>(n) * rlength >
+      static_cast<uint64_t>(filesize - ftello64(file)))
+    stop("Data exceeds the file size.");
+
   uint64_t nmin = selectrows(0), nmax = selectrows(1);
   uint64_t nn   = 0;
 
@@ -403,10 +436,6 @@ List read_pre13_dta(FILE * file,
   // use c indexing starting at 0
   nmin = nmin -1;
   nmax = nmax -1;
-
-  // calculate length of each variable stored in file. Calculate row length
-  IntegerVector rlen = calc_rowlength(vartype);
-  uint64_t rlength = sum(rlen);
 
   // check if vars are selected
   IntegerVector select = cvec, nselect;

@@ -51,8 +51,7 @@ List read_dta(FILE * file,
   // check the release version.
   if (release<fversion || release>lversion)
   {
-    warning("File version is %d.\nVersion: Not a version 13/14 dta-file", release);
-    return -1;
+    stop("File version is %d.\nVersion: Not a version 13/14 dta-file", release);
   }
 
   uint8_t nvarnameslen = 0;

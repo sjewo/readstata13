@@ -16,6 +16,7 @@
  */
 
 #include <readstata.h>
+#include <memory>
 
 using namespace Rcpp;
 
@@ -43,6 +44,9 @@ List stata_read(const char * filePath, const bool missing,
   if ((file = fopen(filePath, "rb")) == NULL)
     throw std::range_error("Could not open specified file.");
 
+  // closes the file on every exit path, including errors thrown while reading
+  std::unique_ptr<FILE, int (*)(FILE *)> guard(file, &fclose);
+
   /*
    * check the first byte.
    */
@@ -62,8 +66,6 @@ List stata_read(const char * filePath, const bool missing,
   else
     df = read_pre13_dta(file, missing, selectrows,
                         selectcols_chr, selectcols_int);
-
-  fclose(file);
 
   return df;
 }

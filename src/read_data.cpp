@@ -244,7 +244,7 @@ List read_data(FILE * file,
       }
       }
 
-      if (type >= 0) ii += 1;
+      if (type > 0) ii += 1;
 
       checkUserInterrupt();
     }

@@ -28,17 +28,19 @@ read.encoding <- function(x, fromEncoding, encoding) {
 }
 
 save.encoding <- function(x, encoding) {
-  sapply(x, function(s) {
-    ifelse(Encoding(s) == "unknown",
-           iconv(s,
-                 to = encoding,
-                 sub = "byte"),
-           iconv(s,  from = Encoding(s),
-                 to = encoding,
-                 sub = "byte")
-    )
+  # nothing to recode, for example without variable labels
+  if (length(x) == 0)
+    return(list())
+
+  # recode all elements sharing an encoding in one call
+  from <- Encoding(x)
+  res <- as.character(x)
+  for (enc in unique(from)) {
+    sel <- from == enc
+    res[sel] <- iconv(x[sel], from = if (enc == "unknown") "" else enc,
+                      to = encoding, sub = "byte")
   }
-  )
+  res
 }
 
 # Function to check if directory exists
@@ -541,7 +543,8 @@ maxchar <- function(x) {
 #'                                      persons = list(select.cols = "income")))
 #'
 read.dtas <- function(path, select.frames = NULL, read.dta13.options = NULL) {
-  tmp <- tempdir()
+  tmp <- tempfile("dtas")
+  on.exit(unlink(tmp, recursive = TRUE))
 
   fls <- utils::unzip(path, exdir = tmp)
 
@@ -589,7 +592,8 @@ read.dtas <- function(path, select.frames = NULL, read.dta13.options = NULL) {
 #' get.frames(path)
 #'
 get.frames <- function(path) {
-  tmp <- tempdir()
+  tmp <- tempfile("dtas")
+  on.exit(unlink(tmp, recursive = TRUE))
 
   fls <- unzip(path, exdir = tmp, files = ".frameinfo")
 

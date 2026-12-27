@@ -16,6 +16,7 @@
  */
 
 #include <readstata.h>
+#include <vector>
 
 using namespace Rcpp;
 using namespace std;
@@ -174,7 +175,6 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
         Rcpp::warning("Datalabel to long. Resizing. Max size is %d.",
                       maxdatalabelsize);
         datalabel.resize(maxdatalabelsize);
-        datalabel[datalabel.size()] = '\0';
       }
       ndlabel = datalabel.size();
 
@@ -240,9 +240,12 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
       string nvarname = as<string>(nvarnames[i]);
       nvarname[nvarname.size()] = '\0';
 
-      if (nvarname.size() > nvarnameslen)
+      if (nvarname.size() >= nvarnameslen)
         Rcpp::warning("Varname to long. Resizing. Max size is %d",
                       nvarnameslen - 1);
+
+      if (nvarname.size() >= nvarnameslen)
+        nvarname.resize(nvarnameslen - 1);
 
       writestr(nvarname, nvarnameslen, dta);
     }
@@ -280,6 +283,9 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
         Rcpp::warning("Formats to long. Resizing. Max size is %d",
                       nformatslen);
 
+      if (nformats.size() >= nformatslen)
+        nformats.resize(nformatslen - 1);
+
       writestr(nformats, nformatslen, dta);
     }
     writestr(endform, endform.size(), dta);
@@ -293,9 +299,12 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
       string nvalLabels = as<string>(valLabels[i]);
       nvalLabels[nvalLabels.size()] = '\0';
 
-      if (nvalLabels.size() > nvalLabelslen)
+      if (nvalLabels.size() >= nvalLabelslen)
         Rcpp::warning("Vallabel to long. Resizing. Max size is %d",
                       nvalLabelslen - 1);
+
+      if (nvalLabels.size() >= nvalLabelslen)
+        nvalLabels.resize(nvalLabelslen - 1);
 
       writestr(nvalLabels, nvalLabelslen, dta);
     }
@@ -310,11 +319,13 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
       if (!Rf_isNull(varLabels) && Rf_length(varLabels) > 1) {
         string nvarLabels = as<string>(varLabels[i]);
 
-        if (nvarLabels.size() > nvarLabelslen)
+        if (nvarLabels.size() >= nvarLabelslen)
           Rcpp::warning("Varlabel to long. Resizing. Max size is %d",
                         nvarLabelslen - 1);
 
-        nvarLabels[nvarLabels.size()] = '\0';
+        if (nvarLabels.size() >= nvarLabelslen)
+          nvarLabels.resize(nvarLabelslen - 1);
+
         writestr(nvarLabels, nvarLabelslen, dta);
       } else {
         string nvarLabels = "";
@@ -344,6 +355,11 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
         string ch3 = as<string>(ch[2]);
         ch3[ch3.size()] = '\0';
 
+        if (ch1.size() >= chlen)
+          ch1.resize(chlen - 1);
+        if (ch2.size() >= chlen)
+          ch2.resize(chlen - 1);
+
         uint32_t nnocharacter = chlen*2 + ch3.size() +1;
         writebin(nnocharacter, dta, swapit);
 
@@ -362,14 +378,43 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
     map(9) = dta.tellg();
     writestr(startdata, startdata.size(), dta);
 
-    IntegerVector V, O;
-    CharacterVector STRL;
+    // growing an R vector copies it every time, std::vector does not
+    std::vector<int32_t> V;
+    std::vector<int64_t> O;
+    std::vector<std::string> STRL;
+
+    // convert every column once, not once per value
+    List columns(k);
+    std::vector<int> types(k);
+    for (uint32_t i = 0; i < k; ++i)
+    {
+      types[i] = vartypes[i];
+      // without rows there is nothing to convert
+      if (n == 0)
+        continue;
+
+      switch(types[i])
+      {
+      case 65526:
+      case 65527:
+        columns[i] = as<NumericVector>(dat[i]);
+        break;
+      case 65528:
+      case 65529:
+      case 65530:
+        columns[i] = as<IntegerVector>(dat[i]);
+        break;
+      default:
+        columns[i] = as<CharacterVector>(dat[i]);
+        break;
+      }
+    }
 
     for(uint64_t j = 0; j < n; ++j)
     {
       for (uint32_t i = 0; i < k; ++i)
       {
-        int const type = vartypes[i];
+        int const type = types[i];
         switch(type < 2046 ? 2045 : type)
         {
           // store numeric as Stata double (double)
@@ -377,7 +422,7 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
         {
           double val_d = 0;
 
-          val_d = as<NumericVector>(dat[i])[j];
+          val_d = REAL(VECTOR_ELT(columns, i))[j];
 
           if ( (val_d == NA_REAL) | R_IsNA(val_d) | R_IsNaN(val_d) | std::isinf(val_d) )
             val_d = STATA_DOUBLE_NA;
@@ -392,7 +437,7 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
           double val_d = 0;
           float  val_f = 0;
 
-          val_d = as<NumericVector>(dat[i])[j];
+          val_d = REAL(VECTOR_ELT(columns, i))[j];
 
           if ( (val_d == NA_REAL) | (R_IsNA(val_d)) | R_IsNaN(val_d) | std::isinf(val_d) )
             val_f = STATA_FLOAT_NA;
@@ -408,7 +453,7 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
         {
           int32_t val_l = 0;
 
-          val_l = as<IntegerVector>(dat[i])[j];
+          val_l = INTEGER(VECTOR_ELT(columns, i))[j];
 
           if ( (val_l == NA_INTEGER) | (R_IsNA(val_l)) | R_IsNaN(val_l) | std::isinf(val_l) )
             val_l = STATA_INT_NA;
@@ -423,7 +468,7 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
           int16_t val_i = 0;
           int32_t val_l = 0;
 
-          val_l = as<IntegerVector>(dat[i])[j];
+          val_l = INTEGER(VECTOR_ELT(columns, i))[j];
 
           if (val_l == NA_INTEGER)
             val_i = STATA_SHORTINT_NA;
@@ -440,7 +485,7 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
           int8_t  val_b = 0;
           int32_t val_l = 0;
 
-          val_l = as<IntegerVector>(dat[i])[j];
+          val_l = INTEGER(VECTOR_ELT(columns, i))[j];
 
           if (val_l == NA_INTEGER)
             val_b = STATA_BYTE_NA;
@@ -454,15 +499,14 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
         // str
         case 2045:
         {
-          int32_t const len = vartypes[i];
+          int32_t const len = types[i];
 
-          CharacterVector cv_s = NA_STRING;
-          cv_s = as<CharacterVector>(dat[i])[j];
+          SEXP const cv_s = STRING_ELT(VECTOR_ELT(columns, i), j);
 
           std::string val_s = "";
 
-          if (cv_s[0] != NA_STRING)
-            val_s = as<std::string>(cv_s);
+          if (cv_s != NA_STRING)
+            val_s = CHAR(cv_s);
 
           writestr(val_s, len, dta);
           break;
@@ -473,13 +517,12 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
           /* Stata uses +1 */
           int64_t z = 0;
 
-          CharacterVector cv_s = NA_STRING;
-          cv_s = as<CharacterVector>(dat[i])[j];
+          SEXP const cv_s = STRING_ELT(VECTOR_ELT(columns, i), j);
 
           std::string val_strl = "";
 
-          if (cv_s[0] != NA_STRING)
-            val_strl = as<std::string>(cv_s);
+          if (cv_s != NA_STRING)
+            val_strl = CHAR(cv_s);
 
           if (!val_strl.empty())
           {
@@ -565,14 +608,14 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
     map(10) = dta.tellg();
     writestr(startstrl, startstrl.size(), dta);
 
-    int32_t strlsize = STRL.length();
-    for(int i =0; i < strlsize; ++i )
+    size_t const strlsize = STRL.size();
+    for(size_t i = 0; i < strlsize; ++i )
     {
       const string gso = "GSO";
       int32_t v = V[i];
       int64_t o = O[i];
       uint8_t t = 129; //Stata binary type, no trailing zero.
-      const string strL = as<string>(STRL[i]);
+      const string &strL = STRL[i];
       uint32_t len = strL.size();
 
       writestr(gso, gso.size(), dta);
@@ -602,8 +645,10 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
       {
         int32_t txtlen = 0;
 
-        const string labname = as<string>(labnames[i]);
+        string labname = as<string>(labnames[i]);
         IntegerVector labvalue = labeltable[labname];
+        if (labname.size() >= lbllen)
+          labname.resize(lbllen - 1);
         int32_t N = labvalue.size();
         CharacterVector labelText = labvalue.attr("names");
         IntegerVector off;

@@ -16,6 +16,7 @@
  */
 
 #include <readstata.h>
+#include <vector>
 
 using namespace Rcpp;
 using namespace std;
@@ -115,9 +116,12 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
     writebin(n, dta, swapit);         // nobs
 
     /* write a datalabel */
-    if (datalabel.size() > ndlabel)
+    if (datalabel.size() >= ndlabel)
       Rcpp::warning("Datalabel too long. Resizing. Max size is %d.",
                     ndlabel - 1);
+
+    if (datalabel.size() >= ndlabel)
+      datalabel.resize(ndlabel - 1);
 
     writestr(datalabel, ndlabel, dta);
 
@@ -183,9 +187,12 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
     {
       string nvarname = as<string>(nvarnames[i]);
 
-      if (nvarname.size() > nvarnameslen)
+      if (nvarname.size() >= nvarnameslen)
         Rcpp::warning("Varname too long. Resizing. Max size is %d",
                       nvarnameslen - 1);
+
+      if (nvarname.size() >= nvarnameslen)
+        nvarname.resize(nvarnameslen - 1);
 
       writestr(nvarname, nvarnameslen, dta);
     }
@@ -208,6 +215,9 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
         Rcpp::warning("Formats too long. Resizing. Max size is %d",
                       nformatslen - 1);
 
+      if (nformats.size() >= nformatslen)
+        nformats.resize(nformatslen - 1);
+
       writestr(nformats, nformatslen, dta);
     }
 
@@ -216,9 +226,12 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
     {
       string nvalLabels = as<string>(valLabels[i]);
 
-      if (nvalLabels.size() > nvalLabelslen)
+      if (nvalLabels.size() >= nvalLabelslen)
         Rcpp::warning("Vallabel too long. Resizing. Max size is %d",
                       nvalLabelslen - 1);
+
+      if (nvalLabels.size() >= nvalLabelslen)
+        nvalLabels.resize(nvalLabelslen - 1);
 
       writestr(nvalLabels, nvalLabelslen, dta);
     }
@@ -231,10 +244,13 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
       {
         nvarLabels = as<std::string>(varLabels[i]);
 
-        if (nvarLabels.size() > nvarLabelslen)
+        if (nvarLabels.size() >= nvarLabelslen)
           Rcpp::warning("Varlabel too long. Resizing. Max size is %d",
                         nvarLabelslen - 1);
       }
+      if (nvarLabels.size() >= nvarLabelslen)
+        nvarLabels.resize(nvarLabelslen - 1);
+
       writestr(nvarLabels, nvarLabelslen, dta);
     }
 
@@ -257,6 +273,17 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
           ch2[ch2.size()] = '\0';
           string ch3 = as<string>(ch[2]);
           ch3[ch3.size()] = '\0';
+
+          if (ch1.size() >= chlen)
+            ch1.resize(chlen - 1);
+          if (ch2.size() >= chlen)
+            ch2.resize(chlen - 1);
+
+          // formats up to 108 store the length in two bytes
+          if (version <= 108 && ch3.size() > 65535 - 2 * chlen - 1) {
+            Rcpp::warning("Characteristic too long. Resizing.");
+            ch3.resize(65535 - 2 * chlen - 1);
+          }
 
           len = chlen + chlen + ch3.size()+1;
           datatype = 1;
@@ -286,11 +313,38 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
 
     /* <data> ... </data> */
 
+    // convert every column once, not once per value
+    List columns(k);
+    std::vector<int> types(k);
+    for (uint16_t i = 0; i < k; ++i)
+    {
+      types[i] = vartypes[i];
+      // without rows there is nothing to convert
+      if (n == 0)
+        continue;
+
+      switch(types[i])
+      {
+      case 255:
+      case 254:
+        columns[i] = as<NumericVector>(dat[i]);
+        break;
+      case 253:
+      case 252:
+      case 251:
+        columns[i] = as<IntegerVector>(dat[i]);
+        break;
+      default:
+        columns[i] = as<CharacterVector>(dat[i]);
+        break;
+      }
+    }
+
     for(uint32_t j = 0; j < n; ++j)
     {
       for (uint16_t i = 0; i < k; ++i)
       {
-        int const type = vartypes[i];
+        int const type = types[i];
         switch(type)
         {
           // store numeric as Stata double (double)
@@ -298,7 +352,7 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
         {
           double val_d = 0;
 
-          val_d = as<NumericVector>(dat[i])[j];
+          val_d = REAL(VECTOR_ELT(columns, i))[j];
 
           if ( (val_d == NA_REAL) | R_IsNA(val_d) )
             val_d = STATA_DOUBLE_NA;
@@ -313,7 +367,7 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
           double val_d = 0;
           float  val_f = 0;
 
-          val_d = as<NumericVector>(dat[i])[j];
+          val_d = REAL(VECTOR_ELT(columns, i))[j];
 
           if ((val_d == NA_REAL) | (R_IsNA(val_d)) )
             val_f = STATA_FLOAT_NA;
@@ -329,7 +383,7 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
         {
           int32_t val_l = 0;
 
-          val_l = as<IntegerVector>(dat[i])[j];
+          val_l = INTEGER(VECTOR_ELT(columns, i))[j];
 
           if ( (val_l == NA_INTEGER) | (R_IsNA(val_l)) )
           {
@@ -349,7 +403,7 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
           int16_t val_i = 0;
           int32_t val_l = 0;
 
-          val_l = as<IntegerVector>(dat[i])[j];
+          val_l = INTEGER(VECTOR_ELT(columns, i))[j];
 
           if (val_l == NA_INTEGER)
             val_i = STATA_SHORTINT_NA;
@@ -366,7 +420,7 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
           int8_t  val_b = 0;
           int32_t val_l = 0;
 
-          val_l = as<IntegerVector>(dat[i])[j];
+          val_l = INTEGER(VECTOR_ELT(columns, i))[j];
 
           if (val_l == NA_INTEGER) {
             if (version>104)
@@ -383,15 +437,14 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
         }
         default:
         {
-          int32_t len = vartypes[i];
+          int32_t len = types[i];
 
-          CharacterVector cv_s = NA_STRING;
-          cv_s = as<CharacterVector>(dat[i])[j];
+          SEXP const cv_s = STRING_ELT(VECTOR_ELT(columns, i), j);
 
           std::string val_s = "";
 
-          if (cv_s[0] != NA_STRING)
-            val_s = as<std::string>(cv_s);
+          if (cv_s != NA_STRING)
+            val_s = CHAR(cv_s);
 
           // Stata 6-12 can only store 244 byte strings
           if(val_s.size()>maxstrsize)
@@ -447,6 +500,8 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
 
         writebin(nlen, dta, swapit);
 
+        if (labname.size() >= nvarnameslen)
+          labname.resize(nvarnameslen - 1);
         writestr(labname, nvarnameslen, dta);
         writestr((char*)&padding, 3, dta);
         writebin(N, dta, swapit);

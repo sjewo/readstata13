@@ -17,6 +17,10 @@
 
 #include "readstata.h"
 
+#include <algorithm>
+#include <cstring>
+#include <vector>
+
 using namespace Rcpp;
 using namespace std;
 
@@ -58,196 +62,236 @@ List read_data(FILE * file,
     }
   }
 
-  // updated kk to reflect the jump size
-  kk = vartype_sj.size();
-
-  uint32_t ii = 0;
-  for (uint64_t j=0; j<nn; ++j)
+  // number of bytes per row, including the skipped variables
+  uint32_t const njump = static_cast<uint32_t>(vartype_sj.size());
+  std::vector<size_t> width(njump), offset(njump);
+  size_t rowlen = 0;
+  for (uint32_t i=0; i<njump; ++i)
   {
-    // reset partial index
-    ii = 0;
-    for (uint32_t i=0; i<kk; ++i)
+    int32_t const type = vartype_sj[i];
+    switch(type)
     {
-      int const type = vartype_sj[i];
+    case STATA_DOUBLE:
+    case STATA_STRL:
+      width[i] = 8;
+      break;
+    case STATA_FLOAT:
+    case STATA_INT:
+      width[i] = 4;
+      break;
+    case STATA_SHORTINT:
+      width[i] = 2;
+      break;
+    case STATA_BYTE:
+      width[i] = 1;
+      break;
+    case STATA_ALIAS:
+      width[i] = 0;
+      break;
+    default:
+      // str variables are positive, skipped bytes are negative
+      width[i] = static_cast<size_t>(type < 0 ? -type : type);
+      break;
+    }
+    offset[i] = rowlen;
+    rowlen += width[i];
+  }
 
-      switch(((type >0) & (type < 2046)) ? STATA_STR : type)
+  // 2. read blocks of rows and decode them variable by variable
+  uint64_t const blocksize = 1 << 20;
+  // rows without any bytes (no variables) need only a single block
+  uint64_t blockrows = 1;
+  if (rowlen == 0)
+    blockrows = std::max<uint64_t>(nn, 1);
+  else if (rowlen < blocksize)
+    blockrows = blocksize / rowlen;
+  std::vector<char> block(static_cast<size_t>(blockrows) * rowlen);
+
+  bool const lsf = byteorder.compare("LSF") == 0;
+
+  for (uint64_t first=0; first<nn; first+=blockrows)
+  {
+    uint64_t const rows = std::min(blockrows, nn - first);
+    size_t const nbytes = static_cast<size_t>(rows) * rowlen;
+    if (nbytes > 0 && fread(block.data(), nbytes, 1, file) != 1)
+      stop("data: unexpected end of file.");
+
+    uint32_t ii = 0;
+    for (uint32_t i=0; i<njump; ++i)
+    {
+      int32_t const type = vartype_sj[i];
+      // skipped variables
+      if (type <= 0)
+        continue;
+
+      SEXP const column = VECTOR_ELT(df, ii);
+      ++ii;
+
+      const char * src = block.data() + offset[i];
+
+      switch((type > 0 && type < 2046) ? STATA_STR : type)
       {
-        // double
       case STATA_DOUBLE:
       {
-        double val_d = 0;
-        val_d = readbin(val_d, file, swapit);
+        double * const out = REAL(column) + first;
+        for (uint64_t j=0; j<rows; ++j, src+=rowlen)
+        {
+          double val_d = 0;
+          std::memcpy(&val_d, src, sizeof(val_d));
+          if (swapit)
+            val_d = swap_endian(val_d);
 
-        if ((missing == 0) && !(val_d == R_NegInf) && ((val_d<STATA_DOUBLE_NA_MIN) || (val_d>STATA_DOUBLE_NA_MAX)) )
-          REAL(VECTOR_ELT(df,ii))[j] = NA_REAL;
-        else
-          REAL(VECTOR_ELT(df,ii))[j] = val_d;
-
+          if ((missing == 0) && !(val_d == R_NegInf) && ((val_d<STATA_DOUBLE_NA_MIN) || (val_d>STATA_DOUBLE_NA_MAX)) )
+            out[j] = NA_REAL;
+          else
+            out[j] = val_d;
+        }
         break;
       }
-        // float
       case STATA_FLOAT:
       {
-        float val_f = 0;
-        val_f = readbin(val_f, file, swapit);
+        double * const out = REAL(column) + first;
+        for (uint64_t j=0; j<rows; ++j, src+=rowlen)
+        {
+          float val_f = 0;
+          std::memcpy(&val_f, src, sizeof(val_f));
+          if (swapit)
+            val_f = swap_endian(val_f);
 
-        if ((missing == 0) && ((val_f<STATA_FLOAT_NA_MIN) || (val_f>STATA_FLOAT_NA_MAX)) )
-          REAL(VECTOR_ELT(df,ii))[j] = NA_REAL;
-        else
-          REAL(VECTOR_ELT(df,ii))[j] = val_f;
-
+          double const val_d = static_cast<double>(val_f);
+          if ((missing == 0) && ((val_d<STATA_FLOAT_NA_MIN) || (val_d>STATA_FLOAT_NA_MAX)) )
+            out[j] = NA_REAL;
+          else
+            out[j] = val_d;
+        }
         break;
       }
         // long
       case STATA_INT:
       {
-        int32_t val_l = 0;
-        val_l = readbin(val_l, file, swapit);
+        int * const out = INTEGER(column) + first;
+        for (uint64_t j=0; j<rows; ++j, src+=rowlen)
+        {
+          int32_t val_l = 0;
+          std::memcpy(&val_l, src, sizeof(val_l));
+          if (swapit)
+            val_l = swap_endian(val_l);
 
-        if ((missing == 0) && ((val_l<STATA_INT_NA_MIN) || (val_l>STATA_INT_NA_MAX)) )
-          INTEGER(VECTOR_ELT(df,ii))[j] = NA_INTEGER;
-        else
-          INTEGER(VECTOR_ELT(df,ii))[j] = val_l;
-
+          if ((missing == 0) && ((val_l<STATA_INT_NA_MIN) || (val_l>STATA_INT_NA_MAX)) )
+            out[j] = NA_INTEGER;
+          else
+            out[j] = val_l;
+        }
         break;
       }
         // int
       case STATA_SHORTINT:
       {
-        int16_t val_i = 0;
-        val_i = readbin(val_i, file, swapit);
+        int * const out = INTEGER(column) + first;
+        for (uint64_t j=0; j<rows; ++j, src+=rowlen)
+        {
+          int16_t val_i = 0;
+          std::memcpy(&val_i, src, sizeof(val_i));
+          if (swapit)
+            val_i = swap_endian(val_i);
 
-        if ((missing == 0) && ((val_i<STATA_SHORTINT_NA_MIN) || (val_i>STATA_SHORTINT_NA_MAX)) )
-          INTEGER(VECTOR_ELT(df,ii))[j] = NA_INTEGER;
-        else
-          INTEGER(VECTOR_ELT(df,ii))[j] = val_i;
-
+          if ((missing == 0) && ((val_i<STATA_SHORTINT_NA_MIN) || (val_i>STATA_SHORTINT_NA_MAX)) )
+            out[j] = NA_INTEGER;
+          else
+            out[j] = val_i;
+        }
         break;
       }
         // byte
       case STATA_BYTE:
       {
-        int8_t val_b = 0;
-        val_b = readbin(val_b, file, swapit);
+        int * const out = INTEGER(column) + first;
+        for (uint64_t j=0; j<rows; ++j, src+=rowlen)
+        {
+          int8_t const val_b = static_cast<int8_t>(*src);
 
-        if (missing == 0 && ( (val_b<STATA_BYTE_NA_MIN) || (val_b>STATA_BYTE_NA_MAX)) )
-          INTEGER(VECTOR_ELT(df,ii))[j] = NA_INTEGER;
-        else
-          INTEGER(VECTOR_ELT(df,ii))[j] = val_b;
-
+          if (missing == 0 && ( (val_b<STATA_BYTE_NA_MIN) || (val_b>STATA_BYTE_NA_MAX)) )
+            out[j] = NA_INTEGER;
+          else
+            out[j] = val_b;
+        }
         break;
       }
         // strings with 2045 or fewer characters
       case STATA_STR:
       {
-        int32_t len = 0;
-        len = vartype_sj[i];
-        std::string val_s (len, '\0');
-
-        readstring(val_s, file, val_s.size());
-        as<CharacterVector>(df[ii])[j] = val_s;
+        for (uint64_t j=0; j<rows; ++j, src+=rowlen)
+        {
+          // the string ends at the first binary zero or fills the field
+          const void * const end = std::memchr(src, '\0', width[i]);
+          int const len = end ? static_cast<int>(static_cast<const char *>(end) - src)
+                              : static_cast<int>(width[i]);
+          SET_STRING_ELT(column, static_cast<R_xlen_t>(first + j), Rf_mkCharLen(src, len));
+        }
         break;
       }
         // string of any length
       case STATA_STRL:
       {// strL 2*4bit or 2 + 6 bit
+        for (uint64_t j=0; j<rows; ++j, src+=rowlen)
+        {
+          uint64_t v = 0, o = 0;
 
-        // FixMe: Strl in 118
-        switch (release)
-      {
+          switch (release)
+          {
+          case 117:
+          {
+            uint32_t v32 = 0, o32 = 0;
+            std::memcpy(&v32, src, sizeof(v32));
+            std::memcpy(&o32, src + sizeof(v32), sizeof(o32));
+            if (swapit) {
+              v32 = swap_endian(v32);
+              o32 = swap_endian(o32);
+            }
+            v = v32;
+            o = o32;
+            break;
+          }
+          case 118:
+          case 120:
+          {
+            uint64_t z = 0;
+            std::memcpy(&z, src, sizeof(z));
+            if (swapit)
+              z = swap_endian(z);
 
-      case 117:
-      {
-        uint32_t v = 0, o = 0;
+            // 2 byte v and 6 byte o in the byteorder of the file
+            v = lsf ? (z & 0xFFFF) : (z >> 48);
+            o = lsf ? (z >> 16) : (z & ((static_cast<uint64_t>(1) << 48) - 1));
+            break;
+          }
+          case 119:
+          case 121:
+          {
+            uint64_t z = 0;
+            std::memcpy(&z, src, sizeof(z));
+            if (swapit)
+              z = swap_endian(z);
 
-        v = readbin(v, file, swapit);
-        o = readbin(o, file, swapit);
+            // 3 byte v and 5 byte o in the byteorder of the file
+            v = lsf ? (z & 0xFFFFFF) : (z >> 40);
+            o = lsf ? (z >> 24) : (z & ((static_cast<uint64_t>(1) << 40) - 1));
+            break;
+          }
+          }
 
-        stringstream val_stream;
-        val_stream << v << '_' << o;
-        string val_strl = val_stream.str();
-
-        as<CharacterVector>(df[ii])[j] = val_strl;
-
+          std::string const ref = std::to_string(v) + '_' + std::to_string(o);
+          SET_STRING_ELT(column, static_cast<R_xlen_t>(first + j), Rf_mkChar(ref.c_str()));
+        }
         break;
       }
-      case 118:
-      case 120:
-      {
-        int16_t v = 0;
-        int64_t o = 0, z = 0;
-
-        z = readbin(z, file, swapit);
-
-        // works for LSF on little- and big-endian
-        if (byteorder.compare("LSF")==0) {
-          v = (int16_t)z;
-          o = (z >> 16);
-        }
-
-        // works if we read a big-endian file on little-endian
-        if (byteorder.compare("MSF")==0) {
-          v = (z >> 48) & ((1 << 16) - 1);
-          o = z & ((1 << 16) - 1);
-        }
-
-        stringstream val_stream;
-        val_stream << v << '_' << o;
-        string val_strl = val_stream.str();
-
-        as<CharacterVector>(df[ii])[j] = val_strl;
-
-        break;
-      }
-      case 119:
-      case 121:
-      {
-        int32_t v = 0;
-        int64_t o = 0, z = 0;
-
-        z = readbin(z, file, swapit);
-
-        // works for LSF on little- and big-endian
-        if (byteorder.compare("LSF")==0) {
-          v = (int32_t)z & ((1 << 24) - 1);
-          o = (z >> 24);
-        }
-
-        // FixMe: works if we read a big-endian file on little-endian
-        if (byteorder.compare("MSF")==0) {
-          v = (z >> 40) & ((1 << 24) - 1);
-          o = z & ((1 << 24) - 1);
-        }
-
-        stringstream val_stream;
-        val_stream << v << '_' << o;
-        string val_strl = val_stream.str();
-
-        as<CharacterVector>(df[ii])[j] = val_strl;
-
-        break;
-      }
-      }
-        break;
-      }
-      case STATA_ALIAS:
-      {
-        break; // do nothing
-      }
-        // case < 0:
-        // case STATA_ALIAS
       default:
-      {
-        // skip to the next valid case
-        fseeko64(file, abs(type), SEEK_CUR);
+        // alias variables have no data
         break;
       }
-      }
-
-      if (type >= 0) ii += 1;
-
-      checkUserInterrupt();
     }
+
+    checkUserInterrupt();
   }
 
   return(df);

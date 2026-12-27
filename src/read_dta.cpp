@@ -29,6 +29,12 @@ List read_dta(FILE * file,
               const bool strlexport,
               const CharacterVector strlpath)
 {
+  // file size, used to check lengths stored in the file before allocating
+  int64_t const curpos = ftello64(file);
+  fseeko64(file, 0, SEEK_END);
+  int64_t const filesize = ftello64(file);
+  fseeko64(file, curpos, SEEK_SET);
+
   // stata_dta><header>
   test("stata_dta><header>", file);
   test("<release>", file);
@@ -51,8 +57,7 @@ List read_dta(FILE * file,
   // check the release version.
   if (release<fversion || release>lversion)
   {
-    warning("File version is %d.\nVersion: Not a version 13/14 dta-file", release);
-    return -1;
+    stop("File version is %d.\nVersion: Not a version 13/14 dta-file", release);
   }
 
   uint8_t nvarnameslen = 0;
@@ -100,6 +105,9 @@ List read_dta(FILE * file,
   test("</byteorder>", file);
   test("<K>", file);
 
+  if (byteorder != "LSF" && byteorder != "MSF")
+    stop("Unknown byteorder.");
+
   bool swapit = 0;
   swapit = strcmp(byteorder.c_str(), sbyteorder);
 
@@ -132,6 +140,13 @@ List read_dta(FILE * file,
   test("</N>", file);
   test("<label>", file);
 
+  // every variable occupies more than 16 bytes in the header
+  if (static_cast<int64_t>(k) > filesize / 16)
+    stop("Number of variables exceeds the file size.");
+
+  if (n > static_cast<uint64_t>(INT_MAX))
+    stop("Number of observations exceeds the limit of a data.frame.");
+
   // dim to return original dim for partial read files
   IntegerVector dim(2);
   dim(0) = n;
@@ -147,7 +162,7 @@ List read_dta(FILE * file,
   uint16_t ndlabel = 0;
 
   if (release == 117)
-    ndlabel = readbin((int8_t)ndlabel, file, swapit);
+    ndlabel = readbin((uint8_t)ndlabel, file, swapit);
   if ((release >= 118) && (release <= 121))
     ndlabel = readbin(ndlabel, file, swapit);
 
@@ -239,6 +254,9 @@ List read_dta(FILE * file,
   {
     uint16_t nvartype = 0;
     nvartype = readbin(nvartype, file, swapit);
+    if (!((nvartype > 0 && nvartype <= STATA_STR) || nvartype == STATA_STRL ||
+          (nvartype >= STATA_ALIAS && nvartype <= STATA_BYTE)))
+      stop("Unknown variable type.");
     vartype[i] = nvartype;
   }
 
@@ -367,6 +385,10 @@ List read_dta(FILE * file,
     uint32_t nocharacter = 0;
     nocharacter = readbin(nocharacter, file, swapit);
 
+    if (nocharacter < static_cast<uint32_t>(chlen * 2) ||
+      static_cast<int64_t>(nocharacter) > filesize - ftello64(file))
+    stop("Invalid characteristic length.");
+
     std::string chvarname(chlen, '\0');
     std::string chcharact(chlen, '\0');
     std::string nnocharacter(nocharacter-chlen*2, '\0');
@@ -402,6 +424,17 @@ List read_dta(FILE * file,
   * attached and the list type is changed to data.frame.
   */
 
+  // calculate length of each variable stored in file. Calculate row length
+  IntegerVector rlen = calc_rowlength(vartype);
+  uint64_t rlength = 0;
+  for (int const len : rlen)
+    rlength += static_cast<uint64_t>(len);
+
+  // check this before allocating anything of the size of the data
+  if (static_cast<uint64_t>(n) * rlength >
+      static_cast<uint64_t>(filesize - ftello64(file)))
+    stop("Data exceeds the file size.");
+
   uint64_t nmin = selectrows(0), nmax = selectrows(1);
   uint64_t nn   = 0;
 
@@ -417,18 +450,23 @@ List read_dta(FILE * file,
   if (n < nmin)
     nmin = n;
 
+  // no observations: request the empty range
+  if (n == 0) {
+    nmin = 1;
+    nmax = 0;
+  }
+
   // sequences of column and row
-  IntegerVector cvec = seq(0, (k-1));
-  IntegerVector rvec = seq(nmin, nmax);
+  IntegerVector cvec = seq_len(k);
+  cvec = cvec - 1;
+  IntegerVector rvec(0);
+  if (n > 0)
+    rvec = seq(nmin, nmax);
   nn = rvec.size();
 
   // use c indexing starting at 0
   nmin = nmin -1;
   nmax = nmax -1;
-
-  // calculate length of each variable stored in file. Calculate row length
-  IntegerVector rlen = calc_rowlength(vartype);
-  uint64_t rlength = sum(rlen);
 
   // check if vars are selected
   IntegerVector select = cvec, nselect;
@@ -560,6 +598,9 @@ List read_dta(FILE * file,
     uint32_t len = 0;
     len = readbin(len, file, swapit);
 
+    if (static_cast<int64_t>(len) > filesize - ftello64(file))
+      stop("Invalid strL length.");
+
     std::string strl(len, '\0');
 
     readstring(strl, file, strl.size());
@@ -635,9 +676,16 @@ List read_dta(FILE * file,
     // offset for each label
     // off0 : label 0 starts at off0
     // off1 : label 1 starts at off1 ...
+    // each label needs an offset and a code, followed by the label texts
+    if (labn < 0 || txtlen < 0 ||
+        8 * static_cast<int64_t>(labn) + txtlen > filesize - ftello64(file))
+      stop("Invalid value label table.");
+
     IntegerVector off(labn);
     for (int i=0; i < labn; ++i) {
       noff = readbin(noff, file, swapit);
+      if (noff < 0 || noff > txtlen)
+        stop("Invalid value label offset.");
       off[i] = noff;
     }
 

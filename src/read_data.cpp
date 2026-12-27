@@ -174,21 +174,21 @@ List read_data(FILE * file,
       case 118:
       case 120:
       {
-        int16_t v = 0;
+        uint16_t v = 0;
         int64_t o = 0, z = 0;
 
         z = readbin(z, file, swapit);
 
         // works for LSF on little- and big-endian
         if (byteorder.compare("LSF")==0) {
-          v = (int16_t)z;
+          v = static_cast<uint16_t>(z);
           o = (z >> 16);
         }
 
         // works if we read a big-endian file on little-endian
         if (byteorder.compare("MSF")==0) {
-          v = (z >> 48) & ((1 << 16) - 1);
-          o = z & ((1 << 16) - 1);
+          v = static_cast<uint16_t>(z >> 48);
+          o = z & ((static_cast<int64_t>(1) << 48) - 1);
         }
 
         stringstream val_stream;
@@ -213,10 +213,10 @@ List read_data(FILE * file,
           o = (z >> 24);
         }
 
-        // FixMe: works if we read a big-endian file on little-endian
+        // works if we read a big-endian file on little-endian
         if (byteorder.compare("MSF")==0) {
           v = (z >> 40) & ((1 << 24) - 1);
-          o = z & ((1 << 24) - 1);
+          o = z & ((static_cast<int64_t>(1) << 40) - 1);
         }
 
         stringstream val_stream;

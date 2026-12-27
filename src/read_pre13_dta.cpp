@@ -485,13 +485,8 @@ List read_pre13_dta(FILE * file,
     int32_t nlen = 0, labn = 0, txtlen = 0, noff = 0, val = 0;
     std::string tag(5, '\0');
 
-    bool haslabel = false;
-
-    // length of value_label_table
-    nlen = readbin(nlen, file, swapit);
-
-    if (!(feof(file) || ferror(file)))
-      haslabel = true;
+    // length of value_label_table. There is no end marker, the file just ends
+    bool haslabel = fread(&nlen, sizeof(nlen), 1, file) == 1;
 
     while(haslabel)
     {
@@ -566,10 +561,7 @@ List read_pre13_dta(FILE * file,
       labelList.push_front( code, labset);
 
       // length of value_label_table
-      nlen = readbin(nlen, file, swapit);
-
-      if (feof(file) || ferror(file))
-        break;
+      haslabel = fread(&nlen, sizeof(nlen), 1, file) == 1;
     }
   }
 

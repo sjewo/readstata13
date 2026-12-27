@@ -61,12 +61,9 @@ typedef unsigned int uint32_t;
 template <typename T>
 T readbin( T t , FILE * file, bool swapit)
 {
-  if (fread(&t, sizeof(t), 1, file) != 1) {
-    if (feof(file))
-      return 0; // this is expected after reading the labeltable
-  } else if (ferror(file)){
-    Rcpp::warning("num: a binary read error occurred.");
-  }
+  if (fread(&t, sizeof(t), 1, file) != 1)
+    Rcpp::stop("num: unexpected end of file.");
+
   if (swapit==0)
     return(t);
   else
@@ -94,8 +91,8 @@ T readuint48( T t , FILE * file, bool swapit)
 
 static void readstring(std::string &mystring, FILE * fp, int nchar)
 {
-  if (!fread(&mystring[0], nchar, 1, fp))
-    Rcpp::warning("char: a binary read error occurred");
+  if (nchar > 0 && fread(&mystring[0], nchar, 1, fp) != 1)
+    Rcpp::stop("char: unexpected end of file.");
 }
 
 inline void test(std::string testme, FILE * file)

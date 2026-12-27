@@ -327,7 +327,10 @@ save.dta13 <- function(data, file, data.label = NULL, time.stamp = TRUE,
   # save type bevor abs()
   formats <- vartypen
 
-  vartypen <- abs(as.integer(vartypen))
+  vartypen <- abs(suppressWarnings(as.integer(vartypen)))
+  if (anyNA(vartypen))
+    stop("Unsupported column type in variable(s): ",
+         paste(names(data)[is.na(vartypen)], collapse = ", "))
   attr(data, "types") <- vartypen
 
   # ToDo: Add propper check.
@@ -390,6 +393,8 @@ save.dta13 <- function(data, file, data.label = NULL, time.stamp = TRUE,
   }
 
   expfield <- attr(data, "expansion.fields")
+  if (any(lengths(expfield) != 3))
+    stop("Each element of attribute expansion.fields must have length 3.")
   if (doRecode) {
     expfield <- lapply(expfield, function(x) iconv(x, to = toEncoding))
   }

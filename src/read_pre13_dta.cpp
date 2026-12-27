@@ -432,9 +432,18 @@ List read_pre13_dta(FILE * file,
   if (n < nmin)
     nmin = n;
 
+  // no observations: request the empty range
+  if (n == 0) {
+    nmin = 1;
+    nmax = 0;
+  }
+
   // sequences of column and row
-  IntegerVector cvec = seq(0, (k-1));
-  IntegerVector rvec = seq(nmin, nmax);
+  IntegerVector cvec = seq_len(k);
+  cvec = cvec - 1;
+  IntegerVector rvec(0);
+  if (n > 0)
+    rvec = seq(nmin, nmax);
   nn = rvec.size();
 
   // use c indexing starting at 0

@@ -153,7 +153,8 @@ save.dta13 <- function(data, file, data.label = NULL, time.stamp = TRUE,
 
   if (add.rownames) {
     if (doRecode) {
-      rwn <- save.encoding(rownames(data), toEncoding)
+      # sapply returns an empty list if there are no rows
+      rwn <- as.character(save.encoding(rownames(data), toEncoding))
     } else  {
       rwn <- rownames(data)
     }

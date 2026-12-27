@@ -16,6 +16,7 @@
  */
 
 #include <readstata.h>
+#include <vector>
 
 using namespace Rcpp;
 using namespace std;
@@ -312,11 +313,38 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
 
     /* <data> ... </data> */
 
+    // convert every column once, not once per value
+    List columns(k);
+    std::vector<int> types(k);
+    for (uint16_t i = 0; i < k; ++i)
+    {
+      types[i] = vartypes[i];
+      // without rows there is nothing to convert
+      if (n == 0)
+        continue;
+
+      switch(types[i])
+      {
+      case 255:
+      case 254:
+        columns[i] = as<NumericVector>(dat[i]);
+        break;
+      case 253:
+      case 252:
+      case 251:
+        columns[i] = as<IntegerVector>(dat[i]);
+        break;
+      default:
+        columns[i] = as<CharacterVector>(dat[i]);
+        break;
+      }
+    }
+
     for(uint32_t j = 0; j < n; ++j)
     {
       for (uint16_t i = 0; i < k; ++i)
       {
-        int const type = vartypes[i];
+        int const type = types[i];
         switch(type)
         {
           // store numeric as Stata double (double)
@@ -324,7 +352,7 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
         {
           double val_d = 0;
 
-          val_d = as<NumericVector>(dat[i])[j];
+          val_d = REAL(VECTOR_ELT(columns, i))[j];
 
           if ( (val_d == NA_REAL) | R_IsNA(val_d) )
             val_d = STATA_DOUBLE_NA;
@@ -339,7 +367,7 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
           double val_d = 0;
           float  val_f = 0;
 
-          val_d = as<NumericVector>(dat[i])[j];
+          val_d = REAL(VECTOR_ELT(columns, i))[j];
 
           if ((val_d == NA_REAL) | (R_IsNA(val_d)) )
             val_f = STATA_FLOAT_NA;
@@ -355,7 +383,7 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
         {
           int32_t val_l = 0;
 
-          val_l = as<IntegerVector>(dat[i])[j];
+          val_l = INTEGER(VECTOR_ELT(columns, i))[j];
 
           if ( (val_l == NA_INTEGER) | (R_IsNA(val_l)) )
           {
@@ -375,7 +403,7 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
           int16_t val_i = 0;
           int32_t val_l = 0;
 
-          val_l = as<IntegerVector>(dat[i])[j];
+          val_l = INTEGER(VECTOR_ELT(columns, i))[j];
 
           if (val_l == NA_INTEGER)
             val_i = STATA_SHORTINT_NA;
@@ -392,7 +420,7 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
           int8_t  val_b = 0;
           int32_t val_l = 0;
 
-          val_l = as<IntegerVector>(dat[i])[j];
+          val_l = INTEGER(VECTOR_ELT(columns, i))[j];
 
           if (val_l == NA_INTEGER) {
             if (version>104)
@@ -409,15 +437,14 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
         }
         default:
         {
-          int32_t len = vartypes[i];
+          int32_t len = types[i];
 
-          CharacterVector cv_s = NA_STRING;
-          cv_s = as<CharacterVector>(dat[i])[j];
+          SEXP const cv_s = STRING_ELT(VECTOR_ELT(columns, i), j);
 
           std::string val_s = "";
 
-          if (cv_s[0] != NA_STRING)
-            val_s = as<std::string>(cv_s);
+          if (cv_s != NA_STRING)
+            val_s = CHAR(cv_s);
 
           // Stata 6-12 can only store 244 byte strings
           if(val_s.size()>maxstrsize)

@@ -189,13 +189,12 @@ library(expss)
 # First, handle missing or negative HP values
 xl[xl$hp < 0 | is.na(xl$hp), "hp"] <- NA
 
-# Create the table using expss piping syntax
-xl %>%
-  tab_cells(hp) %>% # Specify the variable for cells
-  tab_cols(brand) %>% # Specify the variable for columns
-  tab_stat_mean_sd_n() %>% # Calculate mean, standard deviation, and N
-  tab_pivot() %>% # Pivot the table
-  set_caption("Horse power by car brand.") # Add a caption
+# Create the table with expss, one step after the other
+tab <- tab_cells(xl, hp) # Specify the variable for cells
+tab <- tab_cols(tab, brand) # Specify the variable for columns
+tab <- tab_stat_mean_sd_n(tab) # Calculate mean, standard deviation, and N
+tab <- tab_pivot(tab) # Pivot the table
+set_caption(tab, "Horse power by car brand.") # Add a caption
 ```
 
 

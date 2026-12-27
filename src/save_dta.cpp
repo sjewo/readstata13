@@ -174,7 +174,6 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
         Rcpp::warning("Datalabel to long. Resizing. Max size is %d.",
                       maxdatalabelsize);
         datalabel.resize(maxdatalabelsize);
-        datalabel[datalabel.size()] = '\0';
       }
       ndlabel = datalabel.size();
 
@@ -240,9 +239,12 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
       string nvarname = as<string>(nvarnames[i]);
       nvarname[nvarname.size()] = '\0';
 
-      if (nvarname.size() > nvarnameslen)
+      if (nvarname.size() >= nvarnameslen)
         Rcpp::warning("Varname to long. Resizing. Max size is %d",
                       nvarnameslen - 1);
+
+      if (nvarname.size() >= nvarnameslen)
+        nvarname.resize(nvarnameslen - 1);
 
       writestr(nvarname, nvarnameslen, dta);
     }
@@ -280,6 +282,9 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
         Rcpp::warning("Formats to long. Resizing. Max size is %d",
                       nformatslen);
 
+      if (nformats.size() >= nformatslen)
+        nformats.resize(nformatslen - 1);
+
       writestr(nformats, nformatslen, dta);
     }
     writestr(endform, endform.size(), dta);
@@ -293,9 +298,12 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
       string nvalLabels = as<string>(valLabels[i]);
       nvalLabels[nvalLabels.size()] = '\0';
 
-      if (nvalLabels.size() > nvalLabelslen)
+      if (nvalLabels.size() >= nvalLabelslen)
         Rcpp::warning("Vallabel to long. Resizing. Max size is %d",
                       nvalLabelslen - 1);
+
+      if (nvalLabels.size() >= nvalLabelslen)
+        nvalLabels.resize(nvalLabelslen - 1);
 
       writestr(nvalLabels, nvalLabelslen, dta);
     }
@@ -310,11 +318,13 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
       if (!Rf_isNull(varLabels) && Rf_length(varLabels) > 1) {
         string nvarLabels = as<string>(varLabels[i]);
 
-        if (nvarLabels.size() > nvarLabelslen)
+        if (nvarLabels.size() >= nvarLabelslen)
           Rcpp::warning("Varlabel to long. Resizing. Max size is %d",
                         nvarLabelslen - 1);
 
-        nvarLabels[nvarLabels.size()] = '\0';
+        if (nvarLabels.size() >= nvarLabelslen)
+          nvarLabels.resize(nvarLabelslen - 1);
+
         writestr(nvarLabels, nvarLabelslen, dta);
       } else {
         string nvarLabels = "";
@@ -343,6 +353,11 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
         ch2[ch2.size()] = '\0';
         string ch3 = as<string>(ch[2]);
         ch3[ch3.size()] = '\0';
+
+        if (ch1.size() >= chlen)
+          ch1.resize(chlen - 1);
+        if (ch2.size() >= chlen)
+          ch2.resize(chlen - 1);
 
         uint32_t nnocharacter = chlen*2 + ch3.size() +1;
         writebin(nnocharacter, dta, swapit);
@@ -602,8 +617,10 @@ int stata_save(const char * filePath, Rcpp::DataFrame dat)
       {
         int32_t txtlen = 0;
 
-        const string labname = as<string>(labnames[i]);
+        string labname = as<string>(labnames[i]);
         IntegerVector labvalue = labeltable[labname];
+        if (labname.size() >= lbllen)
+          labname.resize(lbllen - 1);
         int32_t N = labvalue.size();
         CharacterVector labelText = labvalue.attr("names");
         IntegerVector off;

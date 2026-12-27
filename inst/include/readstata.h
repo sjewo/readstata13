@@ -126,11 +126,9 @@ template <typename T>
 static void writestr(std::string val_s, T len, std::fstream& dta)
 {
 
-  std::stringstream val_stream;
-  val_stream << std::left << std::setw(len) << std::setfill('\0') << val_s;
-  std::string val_strl = val_stream.str();
-
-  dta.write(val_strl.c_str(),val_strl.length());
+  // pad or truncate to the width of the field
+  val_s.resize(static_cast<size_t>(len), '\0');
+  dta.write(val_s.data(), static_cast<std::streamsize>(val_s.size()));
 
 }
 

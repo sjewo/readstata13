@@ -115,9 +115,12 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
     writebin(n, dta, swapit);         // nobs
 
     /* write a datalabel */
-    if (datalabel.size() > ndlabel)
+    if (datalabel.size() >= ndlabel)
       Rcpp::warning("Datalabel too long. Resizing. Max size is %d.",
                     ndlabel - 1);
+
+    if (datalabel.size() >= ndlabel)
+      datalabel.resize(ndlabel - 1);
 
     writestr(datalabel, ndlabel, dta);
 
@@ -183,9 +186,12 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
     {
       string nvarname = as<string>(nvarnames[i]);
 
-      if (nvarname.size() > nvarnameslen)
+      if (nvarname.size() >= nvarnameslen)
         Rcpp::warning("Varname too long. Resizing. Max size is %d",
                       nvarnameslen - 1);
+
+      if (nvarname.size() >= nvarnameslen)
+        nvarname.resize(nvarnameslen - 1);
 
       writestr(nvarname, nvarnameslen, dta);
     }
@@ -208,6 +214,9 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
         Rcpp::warning("Formats too long. Resizing. Max size is %d",
                       nformatslen - 1);
 
+      if (nformats.size() >= nformatslen)
+        nformats.resize(nformatslen - 1);
+
       writestr(nformats, nformatslen, dta);
     }
 
@@ -216,9 +225,12 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
     {
       string nvalLabels = as<string>(valLabels[i]);
 
-      if (nvalLabels.size() > nvalLabelslen)
+      if (nvalLabels.size() >= nvalLabelslen)
         Rcpp::warning("Vallabel too long. Resizing. Max size is %d",
                       nvalLabelslen - 1);
+
+      if (nvalLabels.size() >= nvalLabelslen)
+        nvalLabels.resize(nvalLabelslen - 1);
 
       writestr(nvalLabels, nvalLabelslen, dta);
     }
@@ -231,10 +243,13 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
       {
         nvarLabels = as<std::string>(varLabels[i]);
 
-        if (nvarLabels.size() > nvarLabelslen)
+        if (nvarLabels.size() >= nvarLabelslen)
           Rcpp::warning("Varlabel too long. Resizing. Max size is %d",
                         nvarLabelslen - 1);
       }
+      if (nvarLabels.size() >= nvarLabelslen)
+        nvarLabels.resize(nvarLabelslen - 1);
+
       writestr(nvarLabels, nvarLabelslen, dta);
     }
 
@@ -257,6 +272,17 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
           ch2[ch2.size()] = '\0';
           string ch3 = as<string>(ch[2]);
           ch3[ch3.size()] = '\0';
+
+          if (ch1.size() >= chlen)
+            ch1.resize(chlen - 1);
+          if (ch2.size() >= chlen)
+            ch2.resize(chlen - 1);
+
+          // formats up to 108 store the length in two bytes
+          if (version <= 108 && ch3.size() > 65535 - 2 * chlen - 1) {
+            Rcpp::warning("Characteristic too long. Resizing.");
+            ch3.resize(65535 - 2 * chlen - 1);
+          }
 
           len = chlen + chlen + ch3.size()+1;
           datatype = 1;
@@ -447,6 +473,8 @@ int stata_pre13_save(const char * filePath, Rcpp::DataFrame dat)
 
         writebin(nlen, dta, swapit);
 
+        if (labname.size() >= nvarnameslen)
+          labname.resize(nvarnameslen - 1);
         writestr(labname, nvarnameslen, dta);
         writestr((char*)&padding, 3, dta);
         writebin(N, dta, swapit);
